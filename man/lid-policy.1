@@ -2,7 +2,7 @@
 .\"
 .\" SPDX-License-Identifier: BSD-2-Clause
 .\"
-.Dd October 17, 2026
+.Dd December 15, 2026
 .Dt LID-POLICY 1
 .Os
 .Sh NAME
@@ -33,9 +33,14 @@ sets it to suspend-to-idle
 shows the sleep glyph, and makes that the type
 .Cm toggle
 writes.
+It fails when the kernel has no suspend-to-idle name.
 .Cm s3
 sets it to firmware suspend
 .Pq Cm fw_suspend or Cm s2mem ,
+or to
+.Cm S3
+on
+.Fx 15 ,
 shows the same sleep glyph, and makes that the type
 .Cm toggle
 writes.
@@ -57,10 +62,18 @@ Firmware suspend is reported as
 .Cm fw_suspend
 or
 .Cm s2mem .
+On
+.Fx 15
+the sleep value is
+.Cm S3 .
 Which word is printed depends on the kernel.
-A script that reads this output should accept both names of a type so that
-it does not need the kernel version or
-.Va kern.power.supported_stype .
+A script that reads this output should accept both names of a type
+and the S-state
+.Cm S3 .
+It does not need the kernel version,
+.Va kern.power.supported_stype ,
+or
+.Va hw.acpi.supported_sleep_state .
 .Pp
 .Cm suspend-s0ix
 and

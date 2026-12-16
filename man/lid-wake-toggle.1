@@ -2,7 +2,7 @@
 .\"
 .\" SPDX-License-Identifier: BSD-2-Clause
 .\"
-.Dd October 5, 2026
+.Dd December 15, 2026
 .Dt LID-WAKE-TOGGLE 1
 .Os
 .Sh NAME
@@ -25,6 +25,10 @@ is using: suspend-to-idle, or firmware suspend when
 .Ev lid_switchd_switch_state
 is
 .Cm s3 .
+On
+.Fx 15
+that sleep state is
+.Cm S3 .
 .Sh EXIT STATUS
 The exit status is that of
 .Xr lid-policy 1 .

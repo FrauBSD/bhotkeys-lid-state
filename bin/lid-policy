@@ -9,7 +9,7 @@
 #
 # $Title: Set the ACPI lid-switch policy $
 # $Copyright: 2026 Devin Teske. All rights reserved. $
-# $FrauBSD: bhotkeys-lid-state/bin/lid-policy 2026-10-18 04:57:06 -0700 Devin Teske $
+# $FrauBSD: bhotkeys-lid-state/bin/lid-policy 2026-12-15 17:21:58 -0800 Devin Teske $
 #
 ############################################################ INFORMATION
 #
@@ -112,13 +112,13 @@ s0ix|s3)
 	lid_glyph lid-s0ix
 	;;
 toggle)
-	# Reply is the new lid_switch_state value
-	# NONE is the awake glyph; either sleep type is the other glyph
+	# Reply is the new lid_switch_state
+	# NONE is awake; a sleep name or S1-S5 is the other glyph
 	case "$reply" in
 	NONE)
 		lid_glyph lid-awake
 		;;
-	suspend_to_idle|s2idle|fw_suspend|s2mem)
+	suspend_to_idle|s2idle|fw_suspend|s2mem|S1|S2|S3|S4|S5)
 		lid_glyph lid-s0ix
 		;;
 	esac

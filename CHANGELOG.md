@@ -1,10 +1,18 @@
-[//]: # ($FrauBSD: bhotkeys-lid-state/CHANGELOG.md 2026-10-18 04:57:06 -0700 Devin Teske $)
+[//]: # ($FrauBSD: bhotkeys-lid-state/CHANGELOG.md 2026-12-15 17:21:58 -0800 Devin Teske $)
 
 # Changelog
 
 Newest first. Each section is a git tag; the bullets are what landed
 in that tag (from the previous tag, or from the start of the
 repository for 1.0).
+
+## 1.4 (2026-12-15)
+
+- Support FreeBSD 15 lid states (`NONE` or `S1`-`S5` from
+  `hw.acpi.supported_sleep_state`); the sleep side writes `S3`
+- When suspend-to-idle is not a lid state, a default of `s0ix` writes
+  `S3`; `s0ix` and `suspend-s0ix` fail and leave the toggle side unchanged
+- Show the sleep glyph for an S-state reply (`S1` through `S5`)
 
 ## 1.3.2 (2026-10-17)
 

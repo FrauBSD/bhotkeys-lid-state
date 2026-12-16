@@ -13,9 +13,11 @@
  * or rc.conf.  lid_switchd_switch_state (s0ix or s3) chooses which sleep type
  * toggle writes.  s0ix and s3 commands change that choice in the running
  * process and do not rewrite rc.conf.  S4 (fw_hibernate / hibernate) is the
- * same shape and is not wired.  Then listen on a Unix socket (0660, group
- * lid_switchd) so a session can change the running policy or suspend without
- * becoming root.
+ * same shape and is not wired.  FreeBSD 15 has no suspend-to-idle lid
+ * state: hw.acpi.lid_switch_state is NONE or S1-S5.  The default s0ix
+ * side writes S3 when hw.acpi.supported_sleep_state lists S3.  Then
+ * listen on a Unix socket (0660, group lid_switchd) so a session can
+ * change the running policy or suspend without becoming root.
  *
  * Line protocol (one command per connection, reply one line):
  *   awake | s0ix | s3 | toggle | status | suspend-s0ix | suspend-s3 | quit
@@ -48,6 +50,7 @@
 #define SYSCTL_LID	"hw.acpi.lid_switch_state"
 #define SYSCTL_SUSPEND	"kern.power.suspend"
 #define SYSCTL_STYPE	"kern.power.supported_stype"
+#define SYSCTL_SSTATE	"hw.acpi.supported_sleep_state"
 
 /*
  * https://reviews.freebsd.org/D56920 renamed the suspend-to-idle sleep type
@@ -56,10 +59,15 @@
  * kern.power.supported_stype.  The same revision renamed "s2mem" to
  * "fw_suspend".  NONE is also a valid lid_switch_state.  It means do nothing,
  * and it is preferred over "awake".
+ *
+ * FreeBSD 15 has neither sysctl name.  lid_switch_state is NONE or an
+ * S-state from hw.acpi.supported_sleep_state (S1-S5).  S0ix is not a lid
+ * state there.  S3 is the suspend side when that list includes it.
  */
 static char s0ix_kw[32];
 static char s3_kw[32];
 static int moon_s3;
+static int lid_uses_sstate;
 
 static const char *sock_path = DEFAULT_SOCK;
 static const char *pid_path = DEFAULT_PID;
@@ -73,7 +81,7 @@ on_signal(int sig __unused)
 }
 
 static int
-run_capture(char *const argv[], char *out, size_t outsz)
+run_capture(char *const argv[], char *out, size_t outsz, int quiet_err)
 {
 	int pfd[2];
 	pid_t pid;
@@ -89,10 +97,25 @@ run_capture(char *const argv[], char *out, size_t outsz)
 		return (-1);
 	}
 	if (pid == 0) {
+		int dn;
+
 		close(pfd[0]);
 		if (dup2(pfd[1], STDOUT_FILENO) < 0)
 			_exit(127);
 		close(pfd[1]);
+		/*
+		 * kern.power.supported_stype is absent on FreeBSD 15.
+		 * Silence that probe so sysctl's unknown-oid line does
+		 * not become the daemon's startup message.
+		 */
+		if (quiet_err) {
+			dn = open("/dev/null", O_WRONLY);
+			if (dn >= 0) {
+				(void)dup2(dn, STDERR_FILENO);
+				if (dn != STDERR_FILENO)
+					close(dn);
+			}
+		}
 		closefrom(3);
 		execvp(argv[0], argv);
 		_exit(127);
@@ -117,7 +140,7 @@ run_capture(char *const argv[], char *out, size_t outsz)
 }
 
 static int
-sysctl_get(const char *oid, char *out, size_t outsz)
+sysctl_get(const char *oid, char *out, size_t outsz, int quiet_err)
 {
 	char oidbuf[128];
 	char *argv[4];
@@ -128,7 +151,7 @@ sysctl_get(const char *oid, char *out, size_t outsz)
 	argv[1] = "-n";
 	argv[2] = oidbuf;
 	argv[3] = NULL;
-	return (run_capture(argv, out, outsz));
+	return (run_capture(argv, out, outsz, quiet_err));
 }
 
 static int
@@ -180,16 +203,46 @@ load_stypes(void)
 
 	if (s0ix_kw[0] != '\0' || s3_kw[0] != '\0')
 		return (0);
-	if (sysctl_get(SYSCTL_STYPE, list, sizeof(list)) != 0)
+	if (sysctl_get(SYSCTL_STYPE, list, sizeof(list), 1) == 0) {
+		if (word_in(list, "suspend_to_idle"))
+			strlcpy(s0ix_kw, "suspend_to_idle", sizeof(s0ix_kw));
+		else if (word_in(list, "s2idle"))
+			strlcpy(s0ix_kw, "s2idle", sizeof(s0ix_kw));
+		if (word_in(list, "fw_suspend"))
+			strlcpy(s3_kw, "fw_suspend", sizeof(s3_kw));
+		else if (word_in(list, "s2mem"))
+			strlcpy(s3_kw, "s2mem", sizeof(s3_kw));
+		return (0);
+	}
+	/*
+	 * FreeBSD 15 and earlier: no kern.power.supported_stype.
+	 * The lid sysctl is NONE or S1-S5.  S0ix has no name.
+	 */
+	if (sysctl_get(SYSCTL_SSTATE, list, sizeof(list), 0) != 0)
 		return (-1);
-	if (word_in(list, "suspend_to_idle"))
-		strlcpy(s0ix_kw, "suspend_to_idle", sizeof(s0ix_kw));
-	else if (word_in(list, "s2idle"))
-		strlcpy(s0ix_kw, "s2idle", sizeof(s0ix_kw));
-	if (word_in(list, "fw_suspend"))
-		strlcpy(s3_kw, "fw_suspend", sizeof(s3_kw));
-	else if (word_in(list, "s2mem"))
-		strlcpy(s3_kw, "s2mem", sizeof(s3_kw));
+	lid_uses_sstate = 1;
+	if (word_in(list, "S3"))
+		strlcpy(s3_kw, "S3", sizeof(s3_kw));
+	return (0);
+}
+
+/*
+ * The default toggle side is s0ix.  FreeBSD 15 cannot express that.
+ * Write S3 instead when the firmware lists it.  An explicit s0ix
+ * command does not call this; that request fails on this kernel.
+ */
+static int
+use_s3_if_no_s0ix(void)
+{
+
+	if (moon_s3 || s0ix_kw[0] != '\0')
+		return (0);
+	if (load_stypes() != 0)
+		return (-1);
+	if (s0ix_kw[0] == '\0' && s3_kw[0] != '\0') {
+		warnx("no suspend-to-idle; toggle writes %s", s3_kw);
+		moon_s3 = 1;
+	}
 	return (0);
 }
 
@@ -241,7 +294,7 @@ moon_from_env(void)
 static int
 do_status(char *out, size_t outsz)
 {
-	return (sysctl_get(SYSCTL_LID, out, outsz));
+	return (sysctl_get(SYSCTL_LID, out, outsz, 0));
 }
 
 static int
@@ -267,17 +320,29 @@ do_moon(char *out, size_t outsz)
 static int
 do_s0ix(char *out, size_t outsz)
 {
+	int prev;
 
+	prev = moon_s3;
 	moon_s3 = 0;
-	return (do_moon(out, outsz));
+	if (do_moon(out, outsz) != 0) {
+		moon_s3 = prev;
+		return (-1);
+	}
+	return (0);
 }
 
 static int
 do_s3(char *out, size_t outsz)
 {
+	int prev;
 
+	prev = moon_s3;
 	moon_s3 = 1;
-	return (do_moon(out, outsz));
+	if (do_moon(out, outsz) != 0) {
+		moon_s3 = prev;
+		return (-1);
+	}
+	return (0);
 }
 
 static int
@@ -285,6 +350,8 @@ do_toggle(char *out, size_t outsz)
 {
 	char cur[64];
 
+	if (use_s3_if_no_s0ix() != 0)
+		return (-1);
 	if (do_status(cur, sizeof(cur)) != 0)
 		return (-1);
 	if (strcmp(cur, "NONE") == 0)
@@ -328,7 +395,7 @@ do_suspend_s0ix(char *out, size_t outsz)
 	int status;
 	int rc = -1;
 
-	if (sysctl_get(SYSCTL_SUSPEND, old, sizeof(old)) != 0)
+	if (sysctl_get(SYSCTL_SUSPEND, old, sizeof(old), 0) != 0)
 		return (-1);
 	if (s0ix_keyword(&kw) != 0)
 		return (-1);
@@ -493,10 +560,15 @@ cmd_start_foreground(void)
 
 	if (geteuid() != 0)
 		errx(1, "must run as root");
-	if (moon_keyword(&kw) != 0)
+	if (use_s3_if_no_s0ix() != 0)
+		errx(1, "cannot read %s or %s", SYSCTL_STYPE, SYSCTL_SSTATE);
+	if (moon_keyword(&kw) != 0) {
+		if (lid_uses_sstate)
+			errx(1, "no S3 in %s", SYSCTL_SSTATE);
 		errx(1, "no %s sleep type in %s",
 		    moon_s3 ? "S3" : "suspend-to-idle", SYSCTL_STYPE);
-	if (sysctl_get(SYSCTL_LID, cur, sizeof(cur)) != 0)
+	}
+	if (sysctl_get(SYSCTL_LID, cur, sizeof(cur), 0) != 0)
 		err(1, "sysctl %s", SYSCTL_LID);
 	warnx("%s=%s; toggle writes %s; serving %s",
 	    SYSCTL_LID, cur, kw, sock_path);
@@ -591,8 +663,10 @@ main(int argc, char **argv)
 	/* Direct commands (root) or fall through for client-less testing. */
 	if (geteuid() != 0)
 		errx(1, "must run as root for direct commands");
+	reply[0] = '\0';
 	hr = handle_cmd(argv[1], reply, sizeof(reply));
-	if (reply[0] != '\0')
-		printf("%s\n", reply);
+	if (reply[0] == '\0')
+		snprintf(reply, sizeof(reply), hr < 0 ? "error" : "ok");
+	printf("%s\n", reply);
 	return (hr < 0 ? 1 : 0);
 }

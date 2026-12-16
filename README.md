@@ -1,4 +1,4 @@
-[//]: # ($FrauBSD: bhotkeys-lid-state/README.md 2026-10-09 13:49:18 -0700 Devin Teske $)
+[//]: # ($FrauBSD: bhotkeys-lid-state/README.md 2026-12-15 17:21:58 -0800 Devin Teske $)
 
 # bhotkeys-lid-state
 
@@ -20,6 +20,12 @@ Home: [FrauBSD/bhotkeys-lid-state](https://github.com/FrauBSD/bhotkeys-lid-state
 - `bhotkeys`
 - `bosd` for the lid glyph
 - `lid-switchd` enabled (`sysrc lid_switchd_enable="YES"`)
+
+FreeBSD 16 takes the lid sleep name from `kern.power.supported_stype`
+(`suspend_to_idle` or `s2idle`; `fw_suspend` or `s2mem`). FreeBSD 15
+has no suspend-to-idle lid state. `hw.acpi.lid_switch_state` is `NONE`
+or an S-state from `hw.acpi.supported_sleep_state` (`S1` through `S5`).
+The sleep side on that kernel is `S3`.
 
 The socket is mode 0660 and group `lid_switchd`. The package
 creates that group. Add the session account to it, then log in

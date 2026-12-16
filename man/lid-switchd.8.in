@@ -2,7 +2,7 @@
 .\"
 .\" SPDX-License-Identifier: BSD-2-Clause
 .\"
-.Dd October 10, 2026
+.Dd December 15, 2026
 .Dt LID-SWITCHD 8
 .Os
 .Sh NAME
@@ -67,6 +67,28 @@ means do nothing and is preferred over the
 value
 .Cm awake .
 .Pp
+.Fx 15
+and earlier do not have
+.Va kern.power.supported_stype .
+.Va hw.acpi.lid_switch_state
+is
+.Cm NONE
+or an S-state from
+.Va hw.acpi.supported_sleep_state
+.Pq Cm S1 Ns - Ns Cm S5 .
+Suspend-to-idle is not a lid state on those kernels.
+When
+.Ev lid_switchd_switch_state
+is
+.Cm s0ix
+and that name is absent,
+.Nm
+writes
+.Cm S3
+if
+.Va hw.acpi.supported_sleep_state
+lists it.
+.Pp
 .Ev lid_switchd_switch_state
 in
 .Xr rc.conf 5
@@ -113,9 +135,14 @@ sets suspend-to-idle
 and makes that the sleep type
 .Cm toggle
 writes.
+It fails when the kernel has no suspend-to-idle name.
 .Cm s3
 sets firmware suspend
-.Pq Cm fw_suspend or Cm s2mem
+.Pq Cm fw_suspend or Cm s2mem ,
+or
+.Cm S3
+on
+.Fx 15 ,
 and makes that the sleep type
 .Cm toggle
 writes.
@@ -143,10 +170,18 @@ A firmware-suspend reply is
 .Cm fw_suspend
 or
 .Cm s2mem .
+On
+.Fx 15
+the sleep reply is
+.Cm S3 .
 Which word appears depends on the kernel.
-A script that reads the reply should accept both names of a type.
-It does not need the kernel version or
-.Va kern.power.supported_stype .
+A script that reads the reply should accept both names of a type
+and the S-state
+.Cm S3 .
+It does not need the kernel version,
+.Va kern.power.supported_stype ,
+or
+.Va hw.acpi.supported_sleep_state .
 .Pp
 .Cm suspend-s0ix
 sets
@@ -155,6 +190,11 @@ to the same type,
 runs
 .Xr zzz 8 ,
 then restores the previous suspend value.
+That command fails on
+.Fx 15 ,
+which has no
+.Va kern.power.suspend
+sleep type.
 .Cm suspend-s3
 runs
 .Xr acpiconf 8
@@ -181,8 +221,16 @@ writes when the lid state is
 .Cm NONE .
 .Cm s0ix
 is the default and selects suspend-to-idle.
+On
+.Fx 15
+that default selects
+.Cm S3 ,
+because suspend-to-idle is not a lid state.
 .Cm s3
-selects firmware suspend.
+selects firmware suspend
+.Pq Cm S3
+on
+.Fx 15 .
 .Cm s0ix
 and
 .Cm s3

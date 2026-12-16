@@ -8,7 +8,9 @@
 # without becoming root. The boot value of hw.acpi.lid_switch_state is whatever
 # the sysctl service applied. lid_switchd_switch_state chooses the sleep type
 # toggle writes (s0ix or s3). It does not set the sysctl but determines what
-# values are used for the sysctl when toggling.
+# values are used for the sysctl when toggling. FreeBSD 15 has no
+# suspend-to-idle lid state (NONE or S1-S5). The sleep side is then S3 when
+# hw.acpi.supported_sleep_state lists it.
 #
 # Enable in /etc/rc.conf:
 #	lid_switchd_enable="YES"
